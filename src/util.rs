@@ -1,4 +1,4 @@
-use num::{Integer, Num, NumCast, Saturating, Signed, clamp};
+use num::{Num, NumCast, Signed, clamp};
 
 pub fn apply_shit<T, U>(this: T, delta: U, min: T, max: T) -> T
 where

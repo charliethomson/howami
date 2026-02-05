@@ -23,13 +23,6 @@ pub enum FieldValue {
 }
 // TODO: impl Debug for FieldValue
 impl FieldValue {
-    pub fn optional_with<T, F: FieldValueFactory + 'static>(
-        value: Option<T>,
-        mapper: fn(T) -> FieldValue,
-        factory: F,
-    ) -> Self {
-        Self::optional(value.map(mapper), factory)
-    }
     pub fn optional<F: FieldValueFactory + 'static>(value: Option<FieldValue>, factory: F) -> Self {
         FieldValue::Optional(value.map(Box::new), Box::new(factory))
     }
@@ -148,12 +141,6 @@ pub struct FieldMeta {
     pub value: FieldValue,
 }
 impl FieldMeta {
-    pub fn increment(&mut self) {
-        self.modify(1);
-    }
-    pub fn decrement(&mut self) {
-        self.modify(-1);
-    }
     pub fn modify(&mut self, delta: isize) {
         self.value.modify(delta);
     }
@@ -279,11 +266,11 @@ impl Default for Fields {
             sleep: FieldMeta {
                 id: "stats_sleep",
                 label: "Sleep Hours".to_string(),
-                value: FieldValue::Int {
+                value: FieldValue::optional(None, || FieldValue::Int {
                     value: 0,
                     min: Some(0),
                     max: Some(16),
-                },
+                }),
             },
             early_morning: FieldMeta {
                 id: "mood_early_morning",
@@ -362,8 +349,7 @@ impl Fields {
         let table = toml::from_str::<toml::Table>(content)?;
         let mut this = Self::default();
 
-        for (group_name, field_names) in Self::DEFINED_GROUPS.into_iter().zip(Self::GROUPED_FIELDS)
-        {
+        for (group_name, field_names) in Self::DEFINED_GROUPS.iter().zip(Self::GROUPED_FIELDS) {
             let group = table
                 .get(*group_name)
                 .ok_or_else(|| color_eyre::eyre::eyre!("Missing group: {}", group_name))?;
@@ -386,8 +372,7 @@ impl Fields {
         let filename = Self::file_path_now()?;
         let mut table = toml::Table::new();
 
-        for (group_name, field_names) in Self::DEFINED_GROUPS.into_iter().zip(Self::GROUPED_FIELDS)
-        {
+        for (group_name, field_names) in Self::DEFINED_GROUPS.iter().zip(Self::GROUPED_FIELDS) {
             let mut group = toml::Table::new();
 
             for field_name in field_names.iter() {
@@ -411,25 +396,18 @@ impl Fields {
 
 impl Fields {
     pub fn fields(&self) -> impl Iterator<Item = &FieldMeta> {
-        self.groups()
-            .into_iter()
-            .map(|(_, fields)| fields)
-            .flatten()
+        self.groups().into_iter().flat_map(|(_, fields)| fields)
     }
 
     pub fn fields_mut(&mut self) -> impl Iterator<Item = &mut FieldMeta> {
-        self.groups_mut()
-            .into_iter()
-            .map(|(_, fields)| fields)
-            .flatten()
+        self.groups_mut().into_iter().flat_map(|(_, fields)| fields)
     }
 
     pub fn id_from_index(&self, index: usize) -> Option<&'static str> {
         Some(
             self.groups()
                 .into_iter()
-                .map(|(_, fields)| fields)
-                .flatten()
+                .flat_map(|(_, fields)| fields)
                 .nth(index)?
                 .id,
         )

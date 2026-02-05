@@ -1,12 +1,7 @@
-use std::{fmt::Debug, isize, path::PathBuf, time::Duration};
+use std::time::Duration;
 
-use chrono::Local;
-use color_eyre::owo_colors::OwoColorize;
 use crossterm::event::{Event, KeyCode, KeyModifiers};
-use ratatui::{
-    prelude::*,
-    widgets::{Block, Paragraph},
-};
+use ratatui::{prelude::*, widgets::Paragraph};
 
 use crate::{
     field::{FieldMeta, FieldValue, Fields},
@@ -15,10 +10,7 @@ use crate::{
 
 pub struct State {
     fields: Fields,
-    debug: String,
     active_field: usize,
-
-    frame_counter: u32,
     pub quit_requested: bool,
     prefer_vim: bool,
 }
@@ -28,9 +20,7 @@ impl State {
         Ok(Self {
             fields,
             prefer_vim: false,
-            debug: String::new(),
             active_field: 0,
-            frame_counter: 0,
             quit_requested: false,
         })
     }
@@ -69,60 +59,6 @@ impl State {
     }
 
     pub fn update(&mut self) -> color_eyre::Result<()> {
-        if crossterm::event::poll(Duration::from_micros(1))? {
-            match crossterm::event::read()? {
-                Event::Key(key) => match key.code {
-                    // Exit on q
-                    KeyCode::Char('q') | KeyCode::Char('Q') => {
-                        self.quit_requested = true;
-                        self.fields.store()?;
-                    }
-
-                    // Exit on ctrl+d or ctrl+c
-                    KeyCode::Char('c')
-                    | KeyCode::Char('C')
-                    | KeyCode::Char('d')
-                    | KeyCode::Char('D')
-                        if key.modifiers.contains(KeyModifiers::CONTROL) =>
-                    {
-                        self.quit_requested = true;
-                        self.fields.store()?;
-                    }
-
-                    KeyCode::Char('w') | KeyCode::Char('W') => self.fields.store()?,
-                    KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Down => {
-                        self.prefer_vim = !matches!(key.code, KeyCode::Down);
-                        self.vertical(1);
-                    }
-                    KeyCode::PageUp => {
-                        self.horizontal(10);
-                    }
-                    KeyCode::PageDown => {
-                        self.horizontal(-10);
-                    }
-                    KeyCode::Char('k')
-                    | KeyCode::Char('K')
-                    | KeyCode::Up
-                    | KeyCode::Char(' ')
-                    | KeyCode::Enter => {
-                        self.prefer_vim =
-                            !matches!(key.code, KeyCode::Up | KeyCode::Char(' ') | KeyCode::Enter);
-                        self.vertical(-1);
-                    }
-                    KeyCode::Char('l') | KeyCode::Char('L') | KeyCode::Right => {
-                        self.prefer_vim = !matches!(key.code, KeyCode::Right);
-                        self.horizontal(1);
-                    }
-                    KeyCode::Char('h') | KeyCode::Char('H') | KeyCode::Left => {
-                        self.prefer_vim = !matches!(key.code, KeyCode::Left);
-                        self.horizontal(-1);
-                    }
-                    _ => {}
-                },
-                _ => {}
-            }
-        }
-
         if self
             .fields
             .fields()
@@ -133,9 +69,59 @@ impl State {
             self.vertical(0);
         }
 
-        self.frame_counter += 1;
+        if !crossterm::event::poll(Duration::from_micros(1))? {
+            return Ok(());
+        }
+        if let Event::Key(key) = crossterm::event::read()? {
+            match key.code {
+                // Exit on q
+                KeyCode::Char('q') | KeyCode::Char('Q') => {
+                    self.quit_requested = true;
+                    self.fields.store()?;
+                }
 
-        self.debug = format!("fc={}; ai={}", self.frame_counter, self.active_field);
+                // Exit on ctrl+d or ctrl+c
+                KeyCode::Char('c')
+                | KeyCode::Char('C')
+                | KeyCode::Char('d')
+                | KeyCode::Char('D')
+                    if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    self.quit_requested = true;
+                    self.fields.store()?;
+                }
+
+                KeyCode::Char('w') | KeyCode::Char('W') => self.fields.store()?,
+                KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Down => {
+                    self.prefer_vim = !matches!(key.code, KeyCode::Down);
+                    self.vertical(1);
+                }
+                KeyCode::PageUp => {
+                    self.horizontal(10);
+                }
+                KeyCode::PageDown => {
+                    self.horizontal(-10);
+                }
+                KeyCode::Char('k')
+                | KeyCode::Char('K')
+                | KeyCode::Up
+                | KeyCode::Char(' ')
+                | KeyCode::Enter => {
+                    self.prefer_vim =
+                        !matches!(key.code, KeyCode::Up | KeyCode::Char(' ') | KeyCode::Enter);
+                    self.vertical(-1);
+                }
+                KeyCode::Char('l') | KeyCode::Char('L') | KeyCode::Right => {
+                    self.prefer_vim = !matches!(key.code, KeyCode::Right);
+                    self.horizontal(1);
+                }
+                KeyCode::Char('h') | KeyCode::Char('H') | KeyCode::Left => {
+                    self.prefer_vim = !matches!(key.code, KeyCode::Left);
+                    self.horizontal(-1);
+                }
+                _ => {}
+            }
+        }
 
         Ok(())
     }
@@ -223,13 +209,11 @@ fn render_fields(
 
     let layout = Layout::new(
         Direction::Vertical,
-        std::iter::repeat(Constraint::Length(1)).take(rows.len()),
+        std::iter::repeat_n(Constraint::Length(1), rows.len()),
     )
     .split(area);
 
-    let mut row_index = 0;
-
-    for row in rows {
+    for (row_index, row) in rows.into_iter().enumerate() {
         match row {
             RenderRow::Blank => {}
             RenderRow::Group { label } => {
@@ -239,7 +223,6 @@ fn render_fields(
                 render_field(frame, layout[row_index], field, active)
             }
         }
-        row_index += 1;
     }
 }
 
@@ -284,7 +267,7 @@ fn render_field(frame: &mut Frame, area: Rect, field: &FieldMeta, active: bool) 
     let inactive_style = Style::default().fg(Color::White);
     let style = if active { active_style } else { inactive_style };
 
-    let label = Paragraph::new(format!("{}", field.label)).style(style);
+    let label = Paragraph::new(field.label.to_string()).style(style);
     let value = render_field_value(&field.value);
 
     frame.render_widget(label, layout[0]);
